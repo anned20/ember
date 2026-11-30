@@ -316,7 +316,23 @@ EOF
     # Ember's boot launch would open the Home-id copy's twin before the mount is
     # there, so in full mode this hook opens it, once it is.
     if [ "$out" = takeover ] && [ "$MODE" = full ] && [ -f "$INITD_DIR/$HOOK_BOOT" ]; then
-      luna_once luna://com.webos.applicationManager/launch "{\"id\":\"$LG_HOME\"}" >>"$LOG" 2>&1
+      # sam closes the app under LG's Home id when LG's process exits, and a
+      # launch that lands before that closes the new page with it (black screen).
+      i=0
+      while [ -n "$(lg_home_pids)" ] && [ "$i" -lt 10 ]; do
+        i=$((i + 1))
+        sleep 1
+      done
+      sleep 1
+      for try in 1 2 3; do
+        luna_once luna://com.webos.applicationManager/launch "{\"id\":\"$LG_HOME\"}" >>"$LOG" 2>&1
+        sleep 3
+        luna_once luna://com.webos.applicationManager/getForegroundAppInfo '{}' | grep -q "\"$LG_HOME\"" && break
+        [ "$try" -lt 3 ] || break
+        log "Home not foreground after launch $try, restarting it"
+        luna_once luna://com.palm.webappmanager/killApp "{\"appId\":\"$LG_HOME\"}" >>"$LOG" 2>&1
+        sleep 1
+      done
     fi
     ;;
   *)
